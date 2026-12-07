@@ -83,3 +83,11 @@ footer a { text-underline-offset: 4px; }
     transform: perspective(1400px) rotateX(1deg) rotateY(1deg) translateY(-2px);
   }
 }
+
+.builder-progress { display:flex; flex-wrap:wrap; gap:6px; list-style:none; padding:0; margin:0 0 24px; }
+.builder-progress button { font-size:.875rem; padding:8px 12px; border-radius:3px; background:#deebe2; color:#194d42; }
+.builder-progress button:disabled { cursor:default; background:#ebeeea; color:#51605a; }
+.builder-progress button[aria-current] { background:#194d42; color:white; }
+.zone-option { display:flex; align-items:center; gap:12px; margin-top:10px; padding:14px; border:1px solid var(--line); border-radius:4px; cursor:pointer; }
+.zone-option input { width:18px; height:18px; accent-color:var(--teal); }
+.zone-option:has(:checked) { background:#edf5ee; border-color:var(--teal); }

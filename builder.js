@@ -13,8 +13,8 @@ const requested = new URLSearchParams(location.search).get('cargo');
 let kind = Object.hasOwn(cargoes, requested) ? requested : 'coil';
 const drafts = {};
 let step = 0;
-const data = () => drafts[kind] ||= {dims:[], quantity:'1', zones:[], note:''};
-const headings = ['Вид и размеры груза','Требования к защите','Ваша спецификация'];
+const data = () => drafts[kind] ||= {dims:[], quantity:'1', zones:[], skipped:[], note:''};
+const headings = () => ['Груз и размеры', ...cargoes[kind].zones, 'Перевозка', 'Спецификация'];
 const form = el('form');
 function addField(parent, title, input) {
   const label = document.createElement('label');
@@ -47,16 +47,31 @@ function dimensions(parent) {
   numberField(fields,'Количество грузовых мест (шт.)',data().quantity,v=>data().quantity=v,true);
   validateDimensions();
 }
-function protection(parent) {
-  const group=document.createElement('fieldset');
-  group.innerHTML='<legend>Какие зоны нужно защитить?</legend><p>Если потребуется подбор специалистом, оставьте выбор открытым.</p>';
-  cargoes[kind].zones.forEach((zone,i)=>{
-    const label=document.createElement('label'), box=document.createElement('input');
-    label.className='choice'; box.type='checkbox'; box.checked=data().zones.includes(i);
-    box.onchange=()=>{data().zones=box.checked?[...data().zones,i]:data().zones.filter(z=>z!==i);preview();};
-    label.append(box,zone);group.append(label);
-  });
+function protection(parent, index) {
+  const group = document.createElement('fieldset');
+  const legend = document.createElement('legend');
+  legend.textContent = 'Включить эту зону в запрос на упаковку?';
+  group.append(legend);
+  const draft = data();
+  const current = draft.zones.includes(index) ? 'include' : draft.skipped.includes(index) ? 'skip' : 'ask';
+  for (const [value, title] of [['include','Включить в спецификацию'], ['skip','Защита не требуется'], ['ask','Уточнить у специалиста']]) {
+    const label = document.createElement('label');
+    label.className = 'zone-option';
+    const radio = document.createElement('input');
+    Object.assign(radio, {type:'radio', name:'zone', value, checked:value===current});
+    radio.onchange = () => {
+      draft.zones = draft.zones.filter(z => z !== index);
+      draft.skipped = draft.skipped.filter(z => z !== index);
+      if (value === 'include') draft.zones.push(index);
+      if (value === 'skip') draft.skipped.push(index);
+      preview();
+    };
+    label.append(radio,title);
+    group.append(label);
+  }
   parent.append(group);
+}
+function transport(parent) {
   const note=document.createElement('textarea');note.rows=3;note.value=data().note;
   note.oninput=()=>data().note=note.value;
   addField(parent,'Условия перевозки и пожелания (необязательно)',note);
@@ -66,7 +81,7 @@ function describe(type, d) {
   const c=cargoes[type];
   return [c.name,...c.dims.map((name,i)=>name+' — '+d.dims[i]+' мм'),
     'Количество грузовых мест — '+d.quantity+' шт.',
-    'Зоны защиты — '+(c.zones.filter((_,i)=>d.zones.includes(i)).join(', ')||'подбор специалистом'),
+    ...c.zones.map((zone,i)=>zone+' — '+(d.zones.includes(i)?'включить':d.skipped.includes(i)?'защита не требуется':'уточнить у специалиста')),
     ...(d.note.trim()?['Пожелания — '+d.note.trim()]:[])].join('\n');
 }
 function specification() {
@@ -82,7 +97,7 @@ function extraButton(parent, title, action) {
 }
 function resumeLast(){
   const item=previous.pop();
-  kind=item.type;drafts[kind]=item.values;step=2;render();el('heading').focus();
+  kind=item.type;drafts[kind]=item.values;step=headings().length-1;render();el('heading').focus();
 }
 function addPosition(){
   previous.push({type:kind, values:JSON.parse(JSON.stringify(data()))});
@@ -93,24 +108,41 @@ function preview(){
   const c=cargoes[kind], d=data();
   el('cargoTitle').textContent=c.name;
   el('drawing').innerHTML='<svg aria-hidden="true" viewBox="0 0 215 150">'+c.shapes.map((path,i)=>
-    '<path fill-rule="evenodd" stroke="#d4e0e3" stroke-width="1.7" fill="'+(d.zones.includes(i)?'#db792f':['#637f8d','#334c5a','#465f6c'][i])+'" d="'+path+'"/>').join('')+'</svg>';
+    '<path fill-rule="evenodd" stroke="'+(i===step-1?'#fff0bf':'#d4e0e3')+'" stroke-width="'+(i===step-1?3:1.7)+'" fill="'+(d.zones.includes(i)?'#db792f':['#637f8d','#334c5a','#465f6c'][i])+'" d="'+path+'"/>').join('')+'</svg>';
   el('caption').textContent=c.dims.map((name,i)=>d.dims[i]?name+' — '+d.dims[i]+' мм':'').filter(Boolean).join(' · ')||'Размеры появятся здесь после ввода.';
 }
 function render(){
   const parent=el('inputs');parent.replaceChildren();
-  el('step').textContent='Позиция '+(previous.length+1)+' · Шаг '+(step+1)+' из 3';el('heading').textContent=headings[step];
+  const titles = headings();
+  const last = titles.length - 1;
+  el('step').textContent = 'Позиция '+(previous.length+1)+' · Шаг '+(step+1)+' из '+titles.length;
+  const progress = el('progress');
+  progress.replaceChildren();
+  titles.forEach((title,i) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = (i+1)+' · '+title;
+    button.disabled = i >= step;
+    if (i === step) button.setAttribute('aria-current','step');
+    button.onclick = () => move(i-step);
+    item.append(button);
+    progress.append(item);
+  });
+  el('heading').textContent=titles[step];
   el('back').hidden=step===0;
-  el('next').textContent=['Выбрать защиту →','Посмотреть итог →','Скачать спецификацию (.txt)'][step];
+  el('next').textContent=step===last?'Скачать спецификацию (.txt)':step===last-1?'Проверить спецификацию':'Далее';
   if(step===0) {dimensions(parent);if(previous.length) extraButton(parent,'Отменить добавление позиции',resumeLast);}
-  if(step===1) protection(parent);
-  if(step===2){const p=document.createElement('p');p.className='summary';p.textContent=specification();parent.append(p);extraButton(parent,'Добавить ещё позицию',addPosition);}
+  else if(step<last-1) protection(parent,step-1);
+  else if(step===last-1) transport(parent);
+  else {const p=document.createElement('p');p.className='summary';p.textContent=specification();parent.append(p);extraButton(parent,'Добавить ещё позицию',addPosition);}
   preview();
 }
 function move(delta){step+=delta;render();el('heading').focus();}
 el('back').onclick=()=>move(-1);
 form.onsubmit=event=>{
   event.preventDefault();
-  if(step<2) {move(1);return;}
+  if(step<headings().length-1) {move(1);return;}
   const url=URL.createObjectURL(new Blob(['\uFEFF',specification()],{type:'text/plain;charset=utf-8'}));
   const link=document.createElement('a');link.href=url;link.download='Альбатрос-спецификация.txt';
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
